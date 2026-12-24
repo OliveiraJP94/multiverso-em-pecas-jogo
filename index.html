@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14101f">
+<meta name="robots" content="noindex">
+<title>Multiverso em Peças</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: #14101f; color: #f6ecd6; font: 500 17px/1.45 system-ui, sans-serif; }
+main { width: 100%; max-width: 360px; text-align: center; }
+h1 { font-size: 34px; line-height: 1.05; font-weight: 900; text-transform: uppercase; } h1 span { display: block; color: #ffc83d; }
+form { margin-top: 28px; display: grid; gap: 12px; }
+label { font-weight: 700; }
+input { width: 100%; min-height: 58px; border: 3px solid #7d6bb0; border-radius: 8px; background: #241c35; color: #f6ecd6; font: 700 24px/1 ui-monospace, Consolas, monospace; letter-spacing: 3px; text-align: center; text-transform: uppercase; }
+input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+button { min-height: 54px; border: 0; border-radius: 8px; background: #ffc83d; color: #1c1428; font: inherit; font-weight: 900; font-size: 19px; box-shadow: 0 5px 0 #a56d00; cursor: pointer; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; } button:disabled { filter: grayscale(1) brightness(.7); cursor: default; }
+#recado { min-height: 3em; margin-top: 16px; } #recado.erro { color: #ff9d94; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<h1></h1>
+<form hidden><label for="codigo"></label><input id="codigo" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button></button></form>
+<p id="recado" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function () {
+  var SAL = "0AkM1VxaTYyCFDF1pjQXbQ==", VOLTAS = +"600000";
+  var l = null; try { l = localStorage.getItem("multiverso-idioma") || (localStorage.getItem("multiverso-em-pecas") ? "pt" : null); } catch (e) { /* sem memória */ }
+  if (["pt", "en", "es"].indexOf(l) < 0) { l = (navigator.language || "pt").slice(0, 2); if (l !== "pt" && l !== "es") l = "en"; }
+  var T = {
+    pt: { nome: ["Multiverso", "em Peças"], rotulo: "Código para abrir o jogo", abrir: "Abrir", abrindo: "Abrindo…", errado: "Código errado. Confira e tente de novo.", rede: "Não deu para carregar o jogo. Confira a internet e tente de novo.", velho: "Este navegador não consegue abrir o jogo. Use o Chrome, o Edge ou o Safari." },
+    en: { nome: ["Multiverse", "in Pieces"], rotulo: "Code to open the game", abrir: "Open", abrindo: "Opening…", errado: "Wrong code. Check it and try again.", rede: "The game could not load. Check your internet and try again.", velho: "This browser cannot open the game. Use Chrome, Edge or Safari." },
+    es: { nome: ["Multiverso", "en Piezas"], rotulo: "Código para abrir el juego", abrir: "Abrir", abrindo: "Abriendo…", errado: "Código incorrecto. Revísalo e inténtalo de nuevo.", rede: "No se pudo cargar el juego. Revisa tu internet e inténtalo de nuevo.", velho: "Este navegador no puede abrir el juego. Usa Chrome, Edge o Safari." }
+  }[l];
+  var $ = function (s) { return document.querySelector(s); }, h1 = $("h1"), form = $("form"), campo = $("#codigo"), botao = $("button"), recado = $("#recado");
+  document.documentElement.lang = l === "pt" ? "pt-BR" : l; document.title = T.nome.join(" ");
+  var s = document.createElement("span"); s.textContent = T.nome[0]; h1.append(s, T.nome[1]); $("label").textContent = T.rotulo; botao.textContent = T.abrir;
+  function diz(t, erro) { recado.textContent = t; recado.className = erro ? "erro" : ""; }
+  function banco(modo, f) {
+    return new Promise(function (ok, ruim) {
+      var p = indexedDB.open("multiverso-porta", 1); p.onupgradeneeded = function () { p.result.createObjectStore("c"); }; p.onerror = function () { ruim(p.error); };
+      p.onsuccess = function () { var t = p.result.transaction("c", modo), r = f(t.objectStore("c")); t.oncomplete = function () { p.result.close(); ok(r.result); }; t.onerror = t.onabort = function () { ruim(t.error); }; };
+    });
+  }
+  // Devolve null quando a chave não abre. Lança "rede" quando falta internet.
+  async function baixa(nome, chave, cache) {
+    var b; try { var r = await fetch("dados/" + nome + ".bin", { cache: cache }); if (!r.ok) throw 0; b = await r.arrayBuffer(); } catch (e) { throw new Error("rede"); }
+    try { return await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, chave, b.slice(12)); } catch (e) { return null; }
+  }
+  async function daChave(codigo) {
+    var sal = Uint8Array.from(atob(SAL), function (c) { return c.charCodeAt(0); }), base = await crypto.subtle.importKey("raw", new TextEncoder().encode(codigo), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: sal, iterations: VOLTAS }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  }
+  // Abre os arquivos do idioma em uso e troca esta página pela do jogo
+  async function entra(chave, mapa) {
+    diz(T.abrindo); mapa = JSON.parse(new TextDecoder().decode(mapa));
+    var nomes = Object.keys(mapa).filter(function (n) { return n.indexOf("idiomas/") || n.indexOf("idiomas/" + l + "/") === 0; }), arq = {}, falta = nomes.length, texto = function (n) { return new TextDecoder().decode(arq[n]); };
+    var fila = nomes.slice(); async function puxa() { for (var n; (n = fila.shift());) { arq[n] = await baixa(mapa[n][0], chave, "force-cache"); if (!arq[n]) throw new Error("rede"); falta--; diz(T.abrindo + " " + Math.round(100 - (100 * falta) / nomes.length) + "%"); } }
+    await Promise.all([1, 2, 3, 4, 5, 6].map(puxa));
+    var url = {}, solta = function (n, b) { url[n] = URL.createObjectURL(new Blob([b], { type: mapa[n][1] })); };
+    nomes.forEach(function (n) { if (n !== "index.html" && n !== "estilo.css") solta(n, arq[n]); });
+    solta("estilo.css", texto("estilo.css").replace(/url\((fontes\/[^)]+)\)/g, function (_, n) { return "url(" + url[n] + ")"; }));
+    window.ARQUIVOS = url; window.ARTES = {}; nomes.forEach(function (n) { var m = /^artes\/(.+)\.webp$/.exec(n); if (m) window.ARTES[m[1]] = url[n]; });
+    try { localStorage.setItem("multiverso-idioma", l); } catch (e) { /* sem memória */ }
+    var pagina = texto("index.html").replace('href="estilo.css"', 'href="' + url["estilo.css"] + '"'); document.open(); document.write(pagina); document.close();
+  }
+  function mostra() { form.hidden = false; botao.disabled = false; }
+  form.onsubmit = async function (e) {
+    e.preventDefault(); var c = campo.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); if (!c) return campo.focus();
+    botao.disabled = true; diz(T.abrindo);
+    try {
+      var k = await daChave(c), m = await baixa("mapa", k, "no-cache");
+      if (!m) { diz(T.errado, true); mostra(); campo.select(); return; }
+      try { await banco("readwrite", function (x) { return x.put(k, "chave"); }); } catch (x) { /* pede o código de novo na próxima vez */ }
+      await entra(k, m);
+    } catch (x) { diz(x && x.message === "rede" ? T.rede : T.velho, true); mostra(); }
+  };
+  (async function () {
+    if (!window.crypto || !crypto.subtle) return diz(T.velho, true);
+    var k = null; try { k = await banco("readonly", function (x) { return x.get("chave"); }); } catch (e) { /* sem memória */ }
+    if (k) { diz(T.abrindo); try { var m = await baixa("mapa", k, "no-cache"); if (m) return await entra(k, m); } catch (e) { diz(T.rede, true); return mostra(); } }
+    diz(""); mostra(); campo.focus();
+  })();
+})();
+</script>
+</body>
+</html>
